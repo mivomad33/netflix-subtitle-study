@@ -48,6 +48,8 @@ export function useNetflixPlayer({
   const targetLoopIndexRef = useRef<number | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const lastIndexRef = useRef<number>(-1);
+  // 자동 멈춤으로 이미 멈춘 문장. 다시 재생하면 같은 문장에서 또 멈추지 않게 한다.
+  const autoPausedIndexRef = useRef<number | null>(null);
 
   // 최신 상태를 루프 내부에서 안전하게 참조하기 위해 Ref로 관리
   const isAutoSkipRef = useRef(isAutoSkip);
@@ -318,38 +320,28 @@ export function useNetflixPlayer({
           }
         }
 
-        // 자동 멈춤 기능 구현
-        if (
-          isAutoPauseRef.current &&
-          activeIndexRef.current !== null &&
-          currentIndex === activeIndexRef.current + 1 &&
-          isPrevPlaying
-        ) {
-          console.log(
-            '[NF-STUDY] Auto-pause triggered.',
-            {
-              prevActiveIndex: activeIndexRef.current,
-              newIndex: currentIndex,
-            }
-          );
-          player.pause();
-          animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
-          return;
+        // 자동 멈춤·페이지 끝 멈춤: 다음 문장이 시작되기 전에 멈춘다(getAutoPauseTime).
+        // 문장 반복이 켜져 있으면 반복이 먼저라 멈추지 않는다.
+        const pauseAt = getAutoPauseTime(currentSentence, nextSentence);
+        if (autoPausedIndexRef.current === currentIndex && currentTime < pauseAt - AUTO_PAUSE_REARM_MS) {
+          // 같은 문장을 되돌려 다시 들으면 끝에서 또 멈춘다.
+          autoPausedIndexRef.current = null;
         }
-
-        // 현재 페이지의 마지막 문장이 재생 중이고 다음 문장으로 넘어갈 때
+        const shouldPauseHere =
+          (isAutoPauseRef.current && !isSentenceLoopRef.current) ||
+          (isPageEndPauseRef.current && currentIndex === currentPageEndIndex);
         if (
-          isPageEndPauseRef.current &&
-          currentIndex === currentPageEndIndex + 1 &&
-          isPrevPlaying
+          shouldPauseHere &&
+          isPrevPlaying &&
+          autoPausedIndexRef.current !== currentIndex &&
+          currentTime >= pauseAt
         ) {
-          console.log(
-            '[NF-STUDY] Auto-pause triggered (reached page boundary).',
-            {
-              currentPageEndIndex,
-              newIndex: currentIndex,
-            }
-          );
+          console.log('[NF-STUDY] Auto-pause triggered.', {
+            index: currentIndex,
+            pageEnd: currentIndex === currentPageEndIndex,
+            at: currentTime,
+          });
+          autoPausedIndexRef.current = currentIndex;
           player.pause();
           animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
           return;
@@ -420,6 +412,22 @@ export function useNetflixPlayer({
     isSubtitleActive,
     handlePlaySentence,
   };
+}
+
+// 자동 멈춤은 문장 끝에서 조금 기다렸다 멈추되, 다음 문장 시작보다 앞에서 멈춘다.
+// 넷플릭스 플레이어가 pause() 뒤 실제로 멈추기까지 시간이 걸려서, 다음 문장 시작에 맞춰 멈추면
+// 다음 대사의 앞소리가 들린다.
+export const AUTO_PAUSE_TAIL_MS = 300; // 자막 끝 뒤로 더 들려줄 시간
+export const AUTO_PAUSE_LEAD_MS = 200; // 다음 문장 시작보다 이만큼 앞에서 멈춤
+const AUTO_PAUSE_REARM_MS = 300;
+
+export function getAutoPauseTime(
+  sentence: { startTime_ms: number; endTime_ms: number },
+  nextSentence?: { startTime_ms: number }
+): number {
+  let at = sentence.endTime_ms + AUTO_PAUSE_TAIL_MS;
+  if (nextSentence) at = Math.min(at, nextSentence.startTime_ms - AUTO_PAUSE_LEAD_MS);
+  return Math.max(at, sentence.startTime_ms);
 }
 
 // 이진 탐색을 기반으로 현재 시간에 해당하는 자막 인덱스 탐색 (O(log N))
