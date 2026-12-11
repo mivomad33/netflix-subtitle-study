@@ -1,0 +1,2 @@
+# Scripts start with a shebang; a CR after it breaks the test runner on Windows checkouts.
+*.mjs text eol=lf
