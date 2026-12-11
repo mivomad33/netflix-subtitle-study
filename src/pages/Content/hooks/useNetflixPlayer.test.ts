@@ -73,7 +73,8 @@ describe('auto-pause in the playback loop', () => {
     { startTime_ms: 8000, endTime_ms: 9000, text: 'Three', hTranslation: '셋' },
   ];
   let frames: FrameRequestCallback[] = [];
-  const fake = { time: 0, playing: false };
+  // ignorePauses: 무시할 pause() 호출 수. stopAfterFrames: pause()가 먹힌 뒤 실제로 멈추기까지의 프레임 수.
+  const fake = { time: 0, playing: false, ignorePauses: 0, stopAfterFrames: 0, stopping: -1 };
   const player = {
     isPlaying: () => fake.playing,
     getCurrentTime: () => fake.time,
@@ -81,7 +82,12 @@ describe('auto-pause in the playback loop', () => {
       fake.time = t;
     }),
     pause: vi.fn(() => {
-      fake.playing = false;
+      if (fake.ignorePauses > 0) {
+        fake.ignorePauses -= 1;
+        return;
+      }
+      if (fake.stopAfterFrames === 0) fake.playing = false;
+      else if (fake.stopping < 0) fake.stopping = fake.stopAfterFrames;
     }),
     play: vi.fn(() => {
       fake.playing = true;
@@ -99,6 +105,10 @@ describe('auto-pause in the playback loop', () => {
   const playUntil = (endMs: number, step = 20) => {
     while (fake.time < endMs && fake.playing) {
       fake.time += step;
+      if (fake.stopping > 0 && --fake.stopping === 0) {
+        fake.playing = false;
+        fake.stopping = -1;
+      }
       frame();
     }
   };
@@ -107,6 +117,9 @@ describe('auto-pause in the playback loop', () => {
     frames = [];
     fake.time = 0;
     fake.playing = false;
+    fake.ignorePauses = 0;
+    fake.stopAfterFrames = 0;
+    fake.stopping = -1;
     player.pause.mockClear();
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       frames.push(cb);
@@ -192,5 +205,49 @@ describe('auto-pause in the playback loop', () => {
     expect(player.pause).toHaveBeenCalledTimes(1);
     expect(fake.time).toBeLessThan(8000);
     expect(fake.time).toBeGreaterThanOrEqual(3000 + AUTO_PAUSE_TAIL_MS);
+  });
+
+  it('keeps pausing when the player ignores the first pause calls', () => {
+    renderPlayer();
+    fake.ignorePauses = 3;
+    fake.time = 1000;
+    fake.playing = true;
+    playUntil(2100);
+    expect(fake.playing).toBe(false);
+    expect(player.pause).toHaveBeenCalledTimes(4);
+    // 다시 걸어도 다음 문장 시작 전에는 멈췄다.
+    expect(fake.time).toBeLessThan(2100);
+  });
+
+  it('keeps the line on screen while the player takes a while to stop', () => {
+    const { result } = renderPlayer();
+    // pause() 뒤 12프레임(240ms) 더 재생되어 다음 문장(2100ms)까지 넘어간다.
+    fake.stopAfterFrames = 12;
+    fake.time = 1000;
+    fake.playing = true;
+    playUntil(3000);
+    expect(fake.playing).toBe(false);
+    expect(fake.time).toBeGreaterThanOrEqual(2100);
+    // 멈추는 사이 다음 문장으로 넘어가거나 자막이 사라지지 않는다.
+    expect(result.current.activeIndex).toBe(0);
+    expect(result.current.isSubtitleActive).toBe(true);
+
+    // 다시 재생하면 다음 문장으로 넘어간다.
+    fake.playing = true;
+    playUntil(2500);
+    expect(result.current.activeIndex).toBe(1);
+  });
+
+  it('gives up if the player never stops, instead of holding playback', () => {
+    renderPlayer();
+    fake.ignorePauses = Infinity;
+    fake.time = 1000;
+    fake.playing = true;
+    // 문장마다 1.5초 동안 다시 멈추다가 포기하고, 재생은 계속된다.
+    playUntil(7900);
+    expect(fake.playing).toBe(true);
+    const calls = player.pause.mock.calls.length;
+    playUntil(7990);
+    expect(player.pause.mock.calls.length).toBe(calls);
   });
 });

@@ -50,6 +50,8 @@ export function useNetflixPlayer({
   const lastIndexRef = useRef<number>(-1);
   // 자동 멈춤으로 이미 멈춘 문장. 다시 재생하면 같은 문장에서 또 멈추지 않게 한다.
   const autoPausedIndexRef = useRef<number | null>(null);
+  // 자동 멈춤을 걸고 플레이어가 실제로 멈추기를 기다리는 중이면, 건 시점의 재생 시간.
+  const pendingPauseAtRef = useRef<number | null>(null);
 
   // 최신 상태를 루프 내부에서 안전하게 참조하기 위해 Ref로 관리
   const isAutoSkipRef = useRef(isAutoSkip);
@@ -134,11 +136,25 @@ export function useNetflixPlayer({
         isPrevPlayingRef.current = player.isPlaying();
 
         if (!player || !player.isPlaying()) {
+          pendingPauseAtRef.current = null;
           animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
           return;
         }
 
         const currentTime = player.getCurrentTime();
+
+        // 자동 멈춤을 걸었는데 아직 재생 중이면, 멈출 때까지 다시 멈춘다(넷플릭스가 pause()를
+        // 무시하거나 늦게 멈출 때가 있다). 그동안은 자막·문장 상태를 바꾸지 않아, 멈추는 사이
+        // 조금 더 재생돼도 자막이 사라지거나 다음 문장으로 넘어가지 않는다.
+        if (pendingPauseAtRef.current !== null) {
+          if (currentTime - pendingPauseAtRef.current <= AUTO_PAUSE_GIVE_UP_MS) {
+            player.pause();
+            animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
+            return;
+          }
+          console.warn('[NF-STUDY] Auto-pause did not take effect; giving up.', { at: currentTime });
+          pendingPauseAtRef.current = null;
+        }
 
         // 자동 건너뛰기가 비동기로 동작하여 seek 중인 경우, 타겟 위치에 도달할 때까지 락을 걸고 대기
         if (lastSkipTargetRef.current !== null) {
@@ -342,6 +358,7 @@ export function useNetflixPlayer({
             at: currentTime,
           });
           autoPausedIndexRef.current = currentIndex;
+          pendingPauseAtRef.current = currentTime;
           player.pause();
           animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
           return;
@@ -398,6 +415,8 @@ export function useNetflixPlayer({
         targetLoopIndexRef.current = newIndex;
         lastIndexRef.current = newIndex;
       }
+      // 문장을 눌러 옮기면 걸어 둔 자동 멈춤은 버린다.
+      pendingPauseAtRef.current = null;
       player.seek(startTime_ms);
       if (!player.isPlaying()) {
         player.play();
@@ -420,6 +439,8 @@ export function useNetflixPlayer({
 export const AUTO_PAUSE_TAIL_MS = 300; // 자막 끝 뒤로 더 들려줄 시간
 export const AUTO_PAUSE_LEAD_MS = 200; // 다음 문장 시작보다 이만큼 앞에서 멈춤
 const AUTO_PAUSE_REARM_MS = 300;
+// 멈춤을 건 뒤 이만큼 더 재생돼도 멈추지 않으면 포기한다(사용자가 재생을 막 눌렀을 때 붙잡지 않게).
+const AUTO_PAUSE_GIVE_UP_MS = 1500;
 
 export function getAutoPauseTime(
   sentence: { startTime_ms: number; endTime_ms: number },
