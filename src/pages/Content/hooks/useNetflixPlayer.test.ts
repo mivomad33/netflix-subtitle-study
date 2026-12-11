@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   AUTO_PAUSE_LEAD_MS,
   AUTO_PAUSE_TAIL_MS,
+  MAX_EXTRAPOLATE_MS,
+  createPlaybackClock,
   findSubtitleIndex,
   getAutoPauseTime,
   useNetflixPlayer,
@@ -74,10 +76,14 @@ describe('auto-pause in the playback loop', () => {
   ];
   let frames: FrameRequestCallback[] = [];
   // ignorePauses: 무시할 pause() 호출 수. stopAfterFrames: pause()가 먹힌 뒤 실제로 멈추기까지의 프레임 수.
-  const fake = { time: 0, playing: false, ignorePauses: 0, stopAfterFrames: 0, stopping: -1 };
+  // coarseMs: 넷플릭스처럼 알려 주는 재생 시간이 이 간격으로만 바뀐다(0이면 매번 정확). wall: 실제 시간.
+  const fake = { time: 0, playing: false, ignorePauses: 0, stopAfterFrames: 0, stopping: -1, coarseMs: 0, coarseOffset: 0, wall: 0 };
   const player = {
     isPlaying: () => fake.playing,
-    getCurrentTime: () => fake.time,
+    getCurrentTime: () =>
+      fake.coarseMs
+        ? Math.floor((fake.time - fake.coarseOffset) / fake.coarseMs) * fake.coarseMs + fake.coarseOffset
+        : fake.time,
     seek: vi.fn((t: number) => {
       fake.time = t;
     }),
@@ -105,6 +111,7 @@ describe('auto-pause in the playback loop', () => {
   const playUntil = (endMs: number, step = 20) => {
     while (fake.time < endMs && fake.playing) {
       fake.time += step;
+      fake.wall += step;
       if (fake.stopping > 0 && --fake.stopping === 0) {
         fake.playing = false;
         fake.stopping = -1;
@@ -120,7 +127,11 @@ describe('auto-pause in the playback loop', () => {
     fake.ignorePauses = 0;
     fake.stopAfterFrames = 0;
     fake.stopping = -1;
+    fake.coarseMs = 0;
+    fake.coarseOffset = 0;
+    fake.wall = 0;
     player.pause.mockClear();
+    vi.spyOn(performance, 'now').mockImplementation(() => fake.wall);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       frames.push(cb);
       return frames.length;
@@ -143,6 +154,7 @@ describe('auto-pause in the playback loop', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     delete (window as any).netflix;
   });
@@ -249,5 +261,69 @@ describe('auto-pause in the playback loop', () => {
     const calls = player.pause.mock.calls.length;
     playUntil(7990);
     expect(player.pause.mock.calls.length).toBe(calls);
+  });
+
+  // 디버그 로그(2026-12-11)에서 본 경우: 넷플릭스 시간이 약 250ms마다만 바뀌어 200ms 멈춤 구간을 건너뛰었다.
+  it('pauses inside the window even when the reported time only changes every 250 ms', () => {
+    const { result } = renderPlayer();
+    // 알려 주는 값이 …1630, 1880, 2130…: 멈춤 구간(1900~2100)에 걸리는 값이 하나도 없다.
+    fake.coarseMs = 250;
+    fake.coarseOffset = 130;
+    fake.time = 1000;
+    fake.playing = true;
+    playUntil(3000, 16);
+    expect(fake.playing).toBe(false);
+    // 실제 재생 위치가 멈출 시점(1900) 근처, 다음 문장(2100) 전에 멈췄다(속도 추정 오차로 몇 ms 이를 수 있다).
+    expect(fake.time).toBeGreaterThanOrEqual(1900 - 20);
+    expect(fake.time).toBeLessThan(2100);
+    expect(result.current.activeIndex).toBe(0);
+    expect(result.current.isSubtitleActive).toBe(true);
+  });
+
+  it('still pauses right away if a slow frame carried playback into the next line', () => {
+    renderPlayer();
+    fake.time = 1000;
+    fake.playing = true;
+    playUntil(1850);
+    // 멈출 시점(1900)을 건너뛰어 다음 문장(2100) 안으로 들어간 프레임
+    fake.time = 2150;
+    fake.wall += 300;
+    frame();
+    expect(player.pause).toHaveBeenCalledTimes(1);
+    expect(fake.playing).toBe(false);
+  });
+
+  it('does not pause when the user jumps from the middle of a line to the next one', () => {
+    const { result } = renderPlayer();
+    fake.time = 1000;
+    fake.playing = true;
+    playUntil(1300);
+    act(() => result.current.handlePlaySentence(2100));
+    playUntil(2200);
+    expect(player.pause).not.toHaveBeenCalled();
+  });
+});
+
+describe('createPlaybackClock', () => {
+  it('fills in between coarse updates at the measured rate, up to a limit', () => {
+    let wall = 0;
+    const clock = createPlaybackClock(() => wall);
+    expect(clock.estimate(1000)).toBe(1000);
+    wall = 100;
+    expect(clock.estimate(1000)).toBe(1100);
+    wall = 250;
+    expect(clock.estimate(1250)).toBe(1250);
+    wall = 2000;
+    expect(clock.estimate(1250)).toBe(1250 + MAX_EXTRAPOLATE_MS);
+  });
+
+  it('measures a slower playback speed', () => {
+    let wall = 0;
+    const clock = createPlaybackClock(() => wall);
+    clock.estimate(1000);
+    wall = 250;
+    clock.estimate(1125); // 0.5배속
+    wall = 350;
+    expect(clock.estimate(1125)).toBe(1175);
   });
 });

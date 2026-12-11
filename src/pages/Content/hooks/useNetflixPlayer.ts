@@ -52,6 +52,11 @@ export function useNetflixPlayer({
   const autoPausedIndexRef = useRef<number | null>(null);
   // 자동 멈춤을 걸고 플레이어가 실제로 멈추기를 기다리는 중이면, 건 시점의 재생 시간.
   const pendingPauseAtRef = useRef<number | null>(null);
+  // 넷플릭스가 띄엄띄엄 알려 주는 재생 시간 사이를 메워 추정한다(createPlaybackClock).
+  const clockRef = useRef<ReturnType<typeof createPlaybackClock> | null>(null);
+  if (!clockRef.current) clockRef.current = createPlaybackClock();
+  // 직전 재생 프레임의 문장과 시간. 멈출 시점을 놓치고 다음 문장으로 넘어갔는지 보는 데 쓴다.
+  const prevFrameRef = useRef<{ index: number; time: number } | null>(null);
 
   // 최신 상태를 루프 내부에서 안전하게 참조하기 위해 Ref로 관리
   const isAutoSkipRef = useRef(isAutoSkip);
@@ -125,6 +130,7 @@ export function useNetflixPlayer({
   }, []);
 
   useEffect(() => {
+    const clock = clockRef.current!;
     const checkCurrentTime = () => {
       try {
         if (!player) {
@@ -136,12 +142,15 @@ export function useNetflixPlayer({
         isPrevPlayingRef.current = player.isPlaying();
 
         if (!player || !player.isPlaying()) {
+          clock.reset();
+          prevFrameRef.current = null;
           pendingPauseAtRef.current = null;
           animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
           return;
         }
 
         const currentTime = player.getCurrentTime();
+        const estimatedTime = clock.estimate(currentTime);
 
         // 자동 멈춤을 걸었는데 아직 재생 중이면, 멈출 때까지 다시 멈춘다(넷플릭스가 pause()를
         // 무시하거나 늦게 멈출 때가 있다). 그동안은 자막·문장 상태를 바꾸지 않아, 멈추는 사이
@@ -232,6 +241,7 @@ export function useNetflixPlayer({
 
         const currentSentence = sentences[currentIndex];
         const nextSentence = sentences[currentIndex + 1];
+        const pauseAt = getAutoPauseTime(currentSentence, nextSentence);
         let extendedEndTime = currentSentence.endTime_ms + 1000;
 
         if (nextSentence) {
@@ -338,24 +348,46 @@ export function useNetflixPlayer({
 
         // 자동 멈춤·페이지 끝 멈춤: 다음 문장이 시작되기 전에 멈춘다(getAutoPauseTime).
         // 문장 반복이 켜져 있으면 반복이 먼저라 멈추지 않는다.
-        const pauseAt = getAutoPauseTime(currentSentence, nextSentence);
         if (autoPausedIndexRef.current === currentIndex && currentTime < pauseAt - AUTO_PAUSE_REARM_MS) {
           // 같은 문장을 되돌려 다시 들으면 끝에서 또 멈춘다.
           autoPausedIndexRef.current = null;
         }
-        const shouldPauseHere =
+        const shouldPauseAt = (index: number) =>
           (isAutoPauseRef.current && !isSentenceLoopRef.current) ||
-          (isPageEndPauseRef.current && currentIndex === currentPageEndIndex);
+          (isPageEndPauseRef.current && index === currentPageEndIndex);
+        const shouldPauseHere = shouldPauseAt(currentIndex);
+
+        // 멈출 시점을 놓치고(프레임이 늦게 돌았을 때 등) 앞 문장 끝에서 다음 문장으로 넘어왔으면 지금이라도 멈춘다.
+        const prevFrame = prevFrameRef.current;
+        prevFrameRef.current = { index: currentIndex, time: currentTime };
+        if (
+          prevFrame &&
+          isPrevPlaying &&
+          currentIndex === prevFrame.index + 1 &&
+          autoPausedIndexRef.current !== prevFrame.index &&
+          shouldPauseAt(prevFrame.index) &&
+          prevFrame.time >= getAutoPauseTime(sentences[prevFrame.index], currentSentence) - LATE_PAUSE_WINDOW_MS
+        ) {
+          console.log('[NF-STUDY] Auto-pause triggered late.', { index: prevFrame.index, at: currentTime });
+          autoPausedIndexRef.current = prevFrame.index;
+          pendingPauseAtRef.current = currentTime;
+          player.pause();
+          animationFrameRef.current = requestAnimationFrame(checkCurrentTime);
+          return;
+        }
+
+        // 판단은 추정한 재생 시간으로 한다(넷플릭스 값은 0.25초 단위라 멈출 구간을 건너뛴다).
         if (
           shouldPauseHere &&
           isPrevPlaying &&
           autoPausedIndexRef.current !== currentIndex &&
-          currentTime >= pauseAt
+          estimatedTime >= pauseAt
         ) {
           console.log('[NF-STUDY] Auto-pause triggered.', {
             index: currentIndex,
             pageEnd: currentIndex === currentPageEndIndex,
             at: currentTime,
+            estimated: Math.round(estimatedTime),
           });
           autoPausedIndexRef.current = currentIndex;
           pendingPauseAtRef.current = currentTime;
@@ -415,8 +447,9 @@ export function useNetflixPlayer({
         targetLoopIndexRef.current = newIndex;
         lastIndexRef.current = newIndex;
       }
-      // 문장을 눌러 옮기면 걸어 둔 자동 멈춤은 버린다.
+      // 문장을 눌러 옮기면 걸어 둔 자동 멈춤은 버리고, 넘어온 것을 놓친 멈춤으로 보지 않는다.
       pendingPauseAtRef.current = null;
+      prevFrameRef.current = null;
       player.seek(startTime_ms);
       if (!player.isPlaying()) {
         player.play();
@@ -439,6 +472,8 @@ export function useNetflixPlayer({
 export const AUTO_PAUSE_TAIL_MS = 300; // 자막 끝 뒤로 더 들려줄 시간
 export const AUTO_PAUSE_LEAD_MS = 200; // 다음 문장 시작보다 이만큼 앞에서 멈춤
 const AUTO_PAUSE_REARM_MS = 300;
+// 앞 문장의 멈출 시점 이만큼 앞부터 넘어온 것만 놓친 멈춤으로 본다(문장 중간에서 다음 문장으로 옮긴 것은 빼려고).
+const LATE_PAUSE_WINDOW_MS = 400;
 // 멈춤을 건 뒤 이만큼 더 재생돼도 멈추지 않으면 포기한다(사용자가 재생을 막 눌렀을 때 붙잡지 않게).
 const AUTO_PAUSE_GIVE_UP_MS = 1500;
 
@@ -470,4 +505,39 @@ export function findSubtitleIndex(
     }
   }
   return ans;
+}
+
+// 넷플릭스 getCurrentTime()은 약 0.25초마다만 값이 바뀐다(디버그 로그로 확인, 2026-12-11).
+// 자동 멈춤처럼 0.2초 안쪽을 맞춰야 하는 판단에는, 마지막으로 값이 바뀐 뒤 흐른 시간을 더해 추정한 값을 쓴다.
+// 재생 속도는 값이 바뀔 때의 (재생 시간 변화 / 실제 시간 변화)로 잰다.
+export const MAX_EXTRAPOLATE_MS = 400;
+
+export function createPlaybackClock(now: () => number = () => performance.now()) {
+  let anchorT: number | null = null;
+  let anchorWall = 0;
+  let rate = 1;
+  return {
+    // 재생 중인 프레임마다 넷플릭스가 알려 준 시간을 넣으면 추정한 지금 시간을 돌려준다.
+    estimate(reported: number): number {
+      const wall = now();
+      if (anchorT === null || reported !== anchorT) {
+        if (anchorT !== null) {
+          const dWall = wall - anchorWall;
+          const dT = reported - anchorT;
+          // 정상 재생으로 보이는 갱신만 속도 계산에 쓴다(되감기·건너뛰기·멈췄다 재생은 뺀다).
+          if (dWall >= 100 && dWall <= 1000 && dT > 0) {
+            rate = Math.min(2, Math.max(0.25, dT / dWall));
+          }
+        }
+        anchorT = reported;
+        anchorWall = wall;
+        return reported;
+      }
+      return reported + Math.min(wall - anchorWall, MAX_EXTRAPOLATE_MS) * rate;
+    },
+    // 멈춰 있는 동안에는 기준을 버린다(다시 재생할 때 멈춘 시간만큼 앞서 가지 않게).
+    reset() {
+      anchorT = null;
+    },
+  };
 }
