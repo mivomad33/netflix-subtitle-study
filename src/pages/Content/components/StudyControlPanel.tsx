@@ -1,10 +1,40 @@
 import React from 'react';
+import { SubtitleMode } from '../../../shared/bridge/netflixRecords';
+
+type SubtitleLang = 'english' | 'korean';
+
+const MODE_LABELS: { mode: SubtitleMode; label: string; title: string }[] = [
+  { mode: 'on', label: '켜기', title: '자막을 그대로 보여 줍니다.' },
+  { mode: 'cover', label: '가림', title: '자막을 가려 두고, 마우스를 올리거나 V를 누르고 있으면 보여 줍니다.' },
+  { mode: 'off', label: '끄기', title: '패널과 영상 위 모두에서 이 자막을 보여 주지 않습니다.' },
+];
+
+const SubtitleModeGroup: React.FC<{
+  label: string;
+  mode: SubtitleMode;
+  onChange: (mode: SubtitleMode) => void;
+}> = ({ label, mode, onChange }) => (
+  <div className="subtitle-mode-group" role="group" aria-label={label}>
+    <span className="subtitle-mode-label">💬 {label}</span>
+    {MODE_LABELS.map((item) => (
+      <button
+        key={item.mode}
+        type="button"
+        className={`subtitle-mode-btn ${mode === item.mode ? 'active' : ''}`}
+        aria-pressed={mode === item.mode}
+        title={item.title}
+        onClick={() => onChange(item.mode)}
+      >
+        {item.label}
+      </button>
+    ))}
+  </div>
+);
 
 interface StudyControlPanelProps {
-  isEnglishVisible: boolean;
-  setIsEnglishVisible: React.Dispatch<React.SetStateAction<boolean>>;
-  isAllVisible: boolean;
-  setIsAllVisible: React.Dispatch<React.SetStateAction<boolean>>;
+  englishMode: SubtitleMode;
+  koreanMode: SubtitleMode;
+  onChangeSubtitleMode: (lang: SubtitleLang, mode: SubtitleMode) => void;
   isAutoPause: boolean;
   setIsAutoPause: React.Dispatch<React.SetStateAction<boolean>>;
   isSentenceLoop?: boolean;
@@ -32,10 +62,9 @@ interface StudyControlPanelProps {
 }
 
 export const StudyControlPanel: React.FC<StudyControlPanelProps> = ({
-  isEnglishVisible,
-  setIsEnglishVisible,
-  isAllVisible,
-  setIsAllVisible,
+  englishMode,
+  koreanMode,
+  onChangeSubtitleMode,
   isAutoPause,
   setIsAutoPause,
   isSentenceLoop = false,
@@ -62,22 +91,16 @@ export const StudyControlPanel: React.FC<StudyControlPanelProps> = ({
 }) => {
   return (
     <div className="control-panel">
-      <button
-        className={`toggle-all-btn ${isEnglishVisible ? 'active' : ''}`}
-        onClick={() => {
-          setIsEnglishVisible((prev) => !prev);
-        }}
-      >
-        💬 영어 자막
-      </button>
-      <button
-        className={`toggle-all-btn ${isAllVisible ? 'active' : ''}`}
-        onClick={() => {
-          setIsAllVisible((prev) => !prev);
-        }}
-      >
-        💬 한국어 자막
-      </button>
+      <SubtitleModeGroup
+        label="영어 자막"
+        mode={englishMode}
+        onChange={(mode) => onChangeSubtitleMode('english', mode)}
+      />
+      <SubtitleModeGroup
+        label="한국어 자막"
+        mode={koreanMode}
+        onChange={(mode) => onChangeSubtitleMode('korean', mode)}
+      />
       <button
         className={`toggle-all-btn ${isAutoPause ? 'active' : ''}`}
         onClick={() => {

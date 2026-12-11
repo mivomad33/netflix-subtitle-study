@@ -17,7 +17,7 @@ interface UseStudyHotkeysProps {
   onTogglePanel?: () => void;
 }
 
-const isEditableTarget = (target: EventTarget | null) => {
+export const isEditableTarget = (target: EventTarget | null) => {
   const element = target as HTMLElement | null;
   return (
     !!element &&

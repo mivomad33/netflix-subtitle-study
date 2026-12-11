@@ -22,7 +22,8 @@ import { copyStudyPrompt, copySpeakingPrompt } from './utils/promptTemplates';
 import { registerVideoMetadata } from './utils/dashboardHelper';
 import { togglePanelVisibility } from './utils/layoutManager';
 import { useVideoProgress } from './hooks/useVideoProgress';
-import { settingSetter, useNetflixSettings, useStudyAuth } from './utils/studyStore';
+import { setSubtitleMode, settingSetter, useNetflixSettings, useStudyAuth } from './utils/studyStore';
+import { useSubtitlePeek } from './hooks/useSubtitlePeek';
 import { LoginNotice, StorageErrorNotice, WaitingNotice } from './components/StudyNotices';
 
 interface StudyPanelProps {
@@ -55,8 +56,8 @@ const StudyPanel: React.FC<StudyPanelProps> = ({
   const settings = useNetflixSettings();
   const auth = useStudyAuth();
   const {
-    isEnglishVisible,
-    isKoreanVisible: isAllVisible,
+    englishMode,
+    koreanMode,
     isAutoPause,
     isPageEndPause,
     isAutoSkip,
@@ -64,8 +65,10 @@ const StudyPanel: React.FC<StudyPanelProps> = ({
     isSentenceLoop,
     fontSize,
   } = settings;
-  const setIsEnglishVisible = settingSetter('isEnglishVisible');
-  const setIsAllVisible = settingSetter('isKoreanVisible');
+  // V를 누르고 있는 동안 가린 자막을 보여 준다. 끈 자막은 그대로 없다.
+  const isPeeking = useSubtitlePeek();
+  const isEnglishVisible = englishMode === 'on' || (englishMode === 'cover' && isPeeking);
+  const isAllVisible = koreanMode === 'on' || (koreanMode === 'cover' && isPeeking);
   const setIsAutoPause = settingSetter('isAutoPause');
   const setIsPageEndPause = settingSetter('isPageEndPause');
   const setIsAutoSkip = settingSetter('isAutoSkip');
@@ -407,8 +410,9 @@ const StudyPanel: React.FC<StudyPanelProps> = ({
           <VideoOverlaySubtitle
             sentences={sentences}
             activeIndex={isSubtitleActive ? activeIndex : null}
-            isEnglishVisible={isEnglishVisible}
-            isKoreanVisible={isAllVisible}
+            englishMode={englishMode}
+            koreanMode={koreanMode}
+            isPeeking={isPeeking}
           />,
           watchVideoElement
         )}
@@ -445,10 +449,9 @@ const StudyPanel: React.FC<StudyPanelProps> = ({
           </div>
           
           <StudyControlPanel
-            isEnglishVisible={isEnglishVisible}
-            setIsEnglishVisible={setIsEnglishVisible}
-            isAllVisible={isAllVisible}
-            setIsAllVisible={setIsAllVisible}
+            englishMode={englishMode}
+            koreanMode={koreanMode}
+            onChangeSubtitleMode={setSubtitleMode}
             isAutoPause={isAutoPause}
             setIsAutoPause={setIsAutoPause}
             isSentenceLoop={isSentenceLoop}
@@ -512,6 +515,8 @@ const StudyPanel: React.FC<StudyPanelProps> = ({
             activeIndex={activeIndex}
             isEnglishVisible={isEnglishVisible}
             isAllVisible={isAllVisible}
+            isEnglishOff={englishMode === 'off'}
+            isKoreanOff={koreanMode === 'off'}
             visibleTranslations={visibleTranslations}
             visibleEnglishSentences={visibleEnglishSentences}
             toggleEnglishSentence={toggleEnglishSentence}

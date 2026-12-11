@@ -39,7 +39,7 @@ Notes, books, and study records such as rounds and checklists, along with settin
 - **Live script tracking**: Highlights the sentence being played and scrolls to it. Click a sentence to play from there.
 - **Sentence-level playback**: Loop a sentence, pause after every line, or pause at the end of a page.
 - **Skip silent stretches**: Skip gaps of 5 seconds or more entirely, or use smart skim to jump 5 seconds at a time with a 2-second preview.
-- **Subtitles over the video**: Shows English and Korean subtitles on the player, with each language hideable.
+- **Subtitles over the video**: Shows English and Korean subtitles on the player. Each language can be on, covered, or off; covered subtitles appear in the panel and over the video when you hover over them or hold `V`.
 - **Five-step checklist**: Track pre-study, watching without subtitles, script analysis, shadowing, and composition practice on each page. Add a round to keep its records separate.
 - **Highlights and notes**: Drag over a word or phrase in an English line to highlight it or attach a multi-line note. Click a highlight to reopen its note; the video pauses while a note is open. Notes are saved to your account, so they are kept when you reset study progress or clear Netflix site data, and you can browse them together with book notes in the [memo collection](#book-reader-and-memo-collection).
 - **AI prompt copy**: Copy a pre-study prompt or a composition prompt containing the current page's script, then paste it into an AI chatbot.
@@ -126,6 +126,7 @@ Hotkeys are ignored while you type in an input field.
 | `A` | Previous sentence | Plays from the start of the previous sentence. |
 | `S` | Current sentence | Replays from the start of the current sentence. |
 | `D` | Next sentence | Plays from the start of the next sentence. |
+| `V` (hold) | Peek at covered subtitles | While held, shows covered subtitles in the panel and over the video. Subtitles that are off stay hidden. |
 
 Read aloud in the book reader uses the same keys. They are ignored in the memo editor, input fields, and select boxes.
 

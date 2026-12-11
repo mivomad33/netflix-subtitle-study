@@ -3,6 +3,7 @@ import { BridgeCall, BridgeEvent } from '../../../shared/bridge/protocol';
 import {
   DEFAULT_NETFLIX_SETTINGS,
   NetflixSettings,
+  SubtitleMode,
   isValidNetflixSettings,
   normalizeNetflixSettings,
 } from '../../../shared/bridge/netflixRecords';
@@ -199,6 +200,15 @@ export function settingSetter<K extends keyof NetflixSettings>(key: K): Setter<N
     setters.set(key, setter);
   }
   return setter as Setter<NetflixSettings[K]>;
+}
+
+// 언어별 자막 3단계를 바꾼다. 옛 버전이 읽는 켜짐/꺼짐 값도 함께 맞춘다.
+export function setSubtitleMode(lang: 'english' | 'korean', mode: SubtitleMode) {
+  updateNetflixSettings(
+    lang === 'english'
+      ? { englishMode: mode, isEnglishVisible: mode === 'on' }
+      : { koreanMode: mode, isKoreanVisible: mode === 'on' }
+  );
 }
 
 // 저장 실패를 안내로 남긴다. 로그아웃(signed-out)은 오류가 아니라 로그인 안내로 바꾼다.

@@ -22,6 +22,9 @@ interface SentenceListProps {
   activeIndex: number | null;
   isEnglishVisible: boolean;
   isAllVisible: boolean;
+  // 끄기: 그 언어 줄을 그리지 않는다(가림과 달리 마우스를 올려도 보이지 않는다).
+  isEnglishOff?: boolean;
+  isKoreanOff?: boolean;
   visibleTranslations: Set<number>;
   visibleEnglishSentences: Set<number>;
   toggleEnglishSentence: (index: number) => void;
@@ -63,6 +66,8 @@ export const SentenceList: React.FC<SentenceListProps> = ({
   activeIndex,
   isEnglishVisible,
   isAllVisible,
+  isEnglishOff = false,
+  isKoreanOff = false,
   visibleTranslations,
   visibleEnglishSentences,
   toggleEnglishSentence,
@@ -150,38 +155,42 @@ export const SentenceList: React.FC<SentenceListProps> = ({
                 {formatTime(sentence.startTime_ms)}
               </div>
             </div>
-            <div
-              className={`sentence-text annotatable ${
-                !isEnglishVisible
-                  ? visibleEnglishSentences.has(globalIndex)
-                    ? 'hide-english always-visible'
-                    : 'hide-english'
-                  : ''
-              }`}
-              data-annotatable-key={globalIndex}
-              onClick={() => {
-                if (!isEnglishVisible && !hasTextSelection()) {
-                  toggleEnglishSentence(globalIndex);
-                }
-              }}
-            >
-                <AnnotatedText
-                text={sentence.text}
-                memos={sentenceAnnotations}
-                editingId={editingAnnotationId}
-                onOpenMemo={onEditAnnotation}
-              />
-            </div>
-            <div
-              className={`sentence-translation ${
-                isAllVisible || visibleTranslations.has(globalIndex)
-                  ? 'always-visible'
-                  : ''
-              }`}
-              onClick={() => toggleTranslation(globalIndex)}
-            >
-              {sentence.hTranslation}
-            </div>
+            {!isEnglishOff && (
+              <div
+                className={`sentence-text annotatable ${
+                  !isEnglishVisible
+                    ? visibleEnglishSentences.has(globalIndex)
+                      ? 'hide-english always-visible'
+                      : 'hide-english'
+                    : ''
+                }`}
+                data-annotatable-key={globalIndex}
+                onClick={() => {
+                  if (!isEnglishVisible && !hasTextSelection()) {
+                    toggleEnglishSentence(globalIndex);
+                  }
+                }}
+              >
+                  <AnnotatedText
+                  text={sentence.text}
+                  memos={sentenceAnnotations}
+                  editingId={editingAnnotationId}
+                  onOpenMemo={onEditAnnotation}
+                />
+              </div>
+            )}
+            {!isKoreanOff && (
+              <div
+                className={`sentence-translation ${
+                  isAllVisible || visibleTranslations.has(globalIndex)
+                    ? 'always-visible'
+                    : ''
+                }`}
+                onClick={() => toggleTranslation(globalIndex)}
+              >
+                {sentence.hTranslation}
+              </div>
+            )}
             {canAnnotate && pending && pending.key === String(globalIndex) && (
               <AnnotationToolbar
                 pending={pending}

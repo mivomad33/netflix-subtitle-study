@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StudyPanel from './StudyPanel';
 import { installFakeStore } from './testing/fakeStore';
@@ -9,6 +9,9 @@ import { putMemo } from '../../shared/storage/repo';
 import { netflixMemo } from '../../shared/storage/testFixtures';
 import { StorageErrorCode } from '../../shared/storage/errors';
 import { storageErrorMessage } from '../../shared/ui/storageErrors';
+
+const englishModeButton = (label: string) =>
+  within(screen.getByRole('group', { name: '영어 자막' })).getByRole('button', { name: label });
 
 // 넷플릭스 학습 패널과 저장소(브리지)의 관계: 로그인 안내(4.1-2), 다시 읽기(4.2-3), 오류 안내(4.2-6, 4.4-2, 4.4-3).
 
@@ -89,8 +92,8 @@ describe('4.1-2 signed out', () => {
     expect(screen.queryByText('1회차')).toBeNull();
 
     // 설정을 바꾸면 이 화면에서만 바뀐다.
-    fireEvent.click(screen.getByText('💬 영어 자막'));
-    expect(screen.getByText('💬 영어 자막').className).toContain('active');
+    fireEvent.click(englishModeButton('켜기'));
+    expect(englishModeButton('켜기')).toHaveAttribute('aria-pressed', 'true');
     // 하이라이트를 만들 수 없다(저장되지 않으므로).
     selectFirstWord(container);
     expect(screen.queryByRole('button', { name: '하이라이트' })).toBeNull();
@@ -158,6 +161,68 @@ describe('signed in', () => {
     );
     // 연달아 바꾼 것은 한 번에 저장한다.
     expect(store.ops().filter((op) => op === 'nfSettings.set')).toHaveLength(1);
+  });
+
+  it('reads old on/off subtitle settings as on and cover', async () => {
+    installFakeStore(createMemoryArea({ 'nf:settings': { isEnglishVisible: true, isKoreanVisible: false } }));
+    renderPanel();
+    await screen.findByText('1회차');
+    await waitFor(() => expect(englishModeButton('켜기')).toHaveAttribute('aria-pressed', 'true'));
+    const korean = within(screen.getByRole('group', { name: '한국어 자막' }));
+    expect(korean.getByRole('button', { name: '가림' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows covered lines while V is held, but not turned-off ones', async () => {
+    installFakeStore();
+    const { container } = renderPanel();
+    await screen.findByText('1회차');
+    // 기본은 두 언어 모두 가림
+    expect(container.querySelectorAll('.hide-english').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('.sentence-translation.always-visible')).toHaveLength(0);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV' }));
+    });
+    expect(container.querySelectorAll('.hide-english')).toHaveLength(0);
+    expect(container.querySelectorAll('.sentence-translation:not(.always-visible)')).toHaveLength(0);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV' }));
+    });
+    expect(container.querySelectorAll('.hide-english').length).toBeGreaterThan(0);
+
+    fireEvent.click(englishModeButton('끄기'));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyV' }));
+    });
+    expect(container.querySelectorAll('.sentence-text')).toHaveLength(0);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV' }));
+    });
+  });
+
+  it('saves the subtitle mode with the matching old on/off value and hides a turned-off language', async () => {
+    const store = installFakeStore();
+    const { container } = renderPanel();
+    await screen.findByText('1회차');
+    expect(container.querySelectorAll('.sentence-text').length).toBeGreaterThan(0);
+
+    fireEvent.click(englishModeButton('끄기'));
+    expect(container.querySelectorAll('.sentence-text')).toHaveLength(0);
+    await waitFor(async () =>
+      expect((await store.area!.get(['nf:settings']))['nf:settings']).toMatchObject({
+        englishMode: 'off',
+        isEnglishVisible: false,
+      })
+    );
+
+    fireEvent.click(englishModeButton('켜기'));
+    await waitFor(async () =>
+      expect((await store.area!.get(['nf:settings']))['nf:settings']).toMatchObject({
+        englishMode: 'on',
+        isEnglishVisible: true,
+      })
+    );
   });
 
   it('4.2-3 re-reads the checklist and memos of this video when another place changes them', async () => {
@@ -251,7 +316,7 @@ describe('4.2-6 storage error notices', () => {
     installFakeStore(createMemoryArea(), { 'memos.put': 'quota-exceeded' });
     const { container } = renderPanel();
     await screen.findByText('1회차');
-    fireEvent.click(screen.getByText('💬 영어 자막'));
+    fireEvent.click(englishModeButton('켜기'));
     selectFirstWord(container);
     fireEvent.click(screen.getByRole('button', { name: '하이라이트' }));
     expect(await screen.findByText(storageErrorMessage('quota-exceeded'))).toBeInTheDocument();

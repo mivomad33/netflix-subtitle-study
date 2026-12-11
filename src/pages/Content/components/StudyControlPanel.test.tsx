@@ -1,14 +1,13 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { StudyControlPanel } from './StudyControlPanel';
 
 describe('StudyControlPanel Component', () => {
   const defaultProps = {
-    isEnglishVisible: true,
-    setIsEnglishVisible: vi.fn(),
-    isAllVisible: false,
-    setIsAllVisible: vi.fn(),
+    englishMode: 'on' as const,
+    koreanMode: 'cover' as const,
+    onChangeSubtitleMode: vi.fn(),
     isAutoPause: true,
     setIsAutoPause: vi.fn(),
     isSentenceLoop: true,
@@ -34,8 +33,8 @@ describe('StudyControlPanel Component', () => {
   it('renders toggler buttons correctly including sentence loop', () => {
     render(<StudyControlPanel {...defaultProps} />);
 
-    expect(screen.getByText('💬 영어 자막')).toBeInTheDocument();
-    expect(screen.getByText('💬 한국어 자막')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '영어 자막' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '한국어 자막' })).toBeInTheDocument();
     expect(screen.getByText('⏱️ 자동 멈춤')).toBeInTheDocument();
     expect(screen.getByText('🔁 문장 반복')).toBeInTheDocument();
     expect(screen.getByText('🛑 페이지 멈춤')).toBeInTheDocument();
@@ -105,5 +104,21 @@ describe('StudyControlPanel Component', () => {
 
     fireEvent.click(screen.getByText('A-'));
     expect(defaultProps.setFontSize).toHaveBeenCalled();
+  });
+
+  it('shows on / cover / off for each language and reports the chosen mode', () => {
+    const onChangeSubtitleMode = vi.fn();
+    render(<StudyControlPanel {...defaultProps} onChangeSubtitleMode={onChangeSubtitleMode} />);
+
+    const english = within(screen.getByRole('group', { name: '영어 자막' }));
+    const korean = within(screen.getByRole('group', { name: '한국어 자막' }));
+    expect(english.getByRole('button', { name: '켜기' })).toHaveAttribute('aria-pressed', 'true');
+    expect(english.getByRole('button', { name: '가림' })).toHaveAttribute('aria-pressed', 'false');
+    expect(korean.getByRole('button', { name: '가림' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(english.getByRole('button', { name: '끄기' }));
+    expect(onChangeSubtitleMode).toHaveBeenCalledWith('english', 'off');
+    fireEvent.click(korean.getByRole('button', { name: '켜기' }));
+    expect(onChangeSubtitleMode).toHaveBeenCalledWith('korean', 'on');
   });
 });

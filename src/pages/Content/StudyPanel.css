@@ -352,6 +352,57 @@
   border-color: #059669;
 }
 
+/* 언어별 자막 켜기 / 가림 / 끄기 */
+.subtitle-mode-group {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.subtitle-mode-label {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  background-color: #f9f9f9;
+  color: #333;
+  font-size: 11pt;
+  border-right: 1px solid #ddd;
+  white-space: nowrap;
+}
+
+.subtitle-mode-btn {
+  padding: 8px 10px;
+  border: none;
+  border-right: 1px solid #ddd;
+  background-color: #fff;
+  color: #555;
+  font-size: 10.5pt;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.subtitle-mode-btn:last-child {
+  border-right: none;
+}
+
+.subtitle-mode-btn:hover {
+  background-color: #f0f0f0;
+}
+
+.subtitle-mode-btn.active {
+  background-color: #10b981;
+  color: white;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.subtitle-mode-btn.active:hover {
+  background-color: #059669;
+}
+
 .sentence-text.hide-english {
   color: transparent;
   user-select: none;
@@ -609,6 +660,31 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   word-break: keep-all;
   margin-top: 2px;
+}
+
+/* 가림 상태의 줄: 글자 길이만큼의 막대. 이 막대만 마우스를 받고, 올리면 보인다. */
+.nf-study-overlay-covered {
+  color: transparent;
+  text-shadow: none;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  padding: 0 8px;
+  pointer-events: auto;
+  cursor: default;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.nf-study-overlay-sub-en.nf-study-overlay-covered:hover {
+  color: #ffffff;
+}
+
+.nf-study-overlay-sub-ko.nf-study-overlay-covered:hover {
+  color: #e5e7eb;
+}
+
+.nf-study-overlay-covered:hover {
+  background: transparent;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
 /* 반응형 크기 조절 (비디오 폭에 따른 자연스러운 축소) */

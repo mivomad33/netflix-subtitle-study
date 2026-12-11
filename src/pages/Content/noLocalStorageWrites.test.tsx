@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, cleanup, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StudyPanel from './StudyPanel';
 import StudyDashboardModal from './StudyDashboardModal';
@@ -24,9 +24,10 @@ const exercisePanel = async (signedIn: boolean) => {
   const { container } = render(<StudyPanel sentences={sentences} videoId="12345" {...props} />);
   if (signedIn) await screen.findByText('1회차');
   else await screen.findByText(/로그인하면/);
+  ['영어 자막', '한국어 자막'].forEach((name) =>
+    fireEvent.click(within(screen.getByRole('group', { name })).getByRole('button', { name: '켜기' }))
+  );
   [
-    '💬 영어 자막',
-    '💬 한국어 자막',
     '⏱️ 자동 멈춤',
     '🔁 문장 반복',
     '🛑 페이지 멈춤',
